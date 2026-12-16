@@ -20,8 +20,9 @@ vec3 reduce(vec3 value) {
 vec4 extractRotation(mat3 cov,vec4 q) {
     if(dot(q,q)<1e-8) q=vec4(0,0,0,1);
     q=normalize(q);
-    // Iterative polar decomposition, seeded with the preceding orientation.
-    for(int k=0;k<8;++k) {
+    // Four polar iterations per projection. Continuing to convergence
+    // changes the effective bending response of elongated clusters.
+    for(int k=0;k<4;++k) {
         vec3 omega=vec3(0);
         float trace=0.;
         for(int a=0;a<3;++a) {
@@ -29,10 +30,14 @@ vec4 extractRotation(mat3 cov,vec4 q) {
             omega+=cross(axis,cov[a]);
             trace+=dot(axis,cov[a]);
         }
-        omega/=abs(trace)+1e-10;
-        if(sq(omega)<1e-12) break;
-        vec3 v=0.5*limitLength(omega,1.);
-        q=normalize(q+vec4(q.w*v+cross(v,q.xyz),-dot(v,q.xyz)));
+        float torque=length(omega);
+        if(torque<1.e-12) break;
+        // A quarter turn can produce zero trace for a planar cluster.
+        // Use a bounded first step there to leave the singular orientation.
+        float angle=abs(trace)<1.e-6*torque?1.:torque/abs(trace);
+        if(angle<1.e-7) break;
+        vec3 v=omega*(sin(0.5*angle)/torque);
+        q=normalize(cos(0.5*angle)*q+vec4(q.w*v+cross(v,q.xyz),-dot(v,q.xyz)));
     }
     return q;
 }

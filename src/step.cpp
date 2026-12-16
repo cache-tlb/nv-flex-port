@@ -61,16 +61,15 @@ void NvFlexSolver::step(float dt,int substeps) {
     for(auto& t:stamps) glDeleteQueries(1,&t.query);
     stamps.clear();
     stamp(nullptr);
+    bool aerodynamic=numTris && (p.drag || p.lift);
     auto updateNormals=[&]() {
-        run("aero",n,{&ids,&x,&vel,&triStarts,&tri,&faces,&normals,&aero});
+        run("aero",n,{&ids,&x,&tmp,&triStarts,&tri,&faces,&normals,&aero});
     };
     for(int step=0;step<substeps;++step) {
         c.step[2]=step;
         config.alloc(sizeof(c),&c);
         glBindBufferBase(GL_UNIFORM_BUFFER,0,config.id);
-        if(numTris && (p.drag || p.lift)) updateNormals();
-        else if(numTris) aero.clear();
-        run("predict",n,{&ids,&x,&prev,&vel,&phase,&fields,&aero});
+        run("predict",n,{&ids,&x,&prev,&vel,&phase,&fields});
         stamp(&NvFlexTimers::predict);
         head.clear(-1);
         run("grid",n,{&ids,&x,&head,&next});
@@ -91,6 +90,8 @@ void NvFlexSolver::step(float dt,int substeps) {
             if(numRigids) {
                 run("rigid",numRigids,{&x,&clusters,&local,&rotation,&center},1);
                 run("match",n,{&ids,&x,&clusterStarts,&membership,&local,&rotation,&center,&delta});
+                if(rigidNormals.bytes)
+                    run("rigid_normals",n,{&ids,&clusterStarts,&membership,&rotation,&rigidNormals,&normals});
                 stamp(&NvFlexTimers::solveShapes);
             }
             if(numInflatables && numTris) {
@@ -102,19 +103,16 @@ void NvFlexSolver::step(float dt,int substeps) {
             stamp(&NvFlexTimers::applyDeltas);
         }
         run("velocity",n,{&ids,&x,&prev,&vel,&contactCount,&planes,&motion,&tmp});
-        run("curl",n,{&ids,&x,&phase,&counts,&neighbors,&tmp,&curl});
-        run("finalize",n,{&ids,&x,&phase,&counts,&neighbors,&tmp,&curl,&vel});
+        if(aerodynamic) updateNormals();
+        Buffer* projected=aerodynamic?&aero:&tmp;
+        run("curl",n,{&ids,&x,&phase,&counts,&neighbors,projected,&curl});
+        run("finalize",n,{&ids,&x,&phase,&counts,&neighbors,projected,&curl,&vel});
         stamp(&NvFlexTimers::solveVelocities);
     }
     if(numTris) {
         run("triangles",numTris,{&x,&faces,&triNormals});
-        updateNormals();
+        if(!aerodynamic) updateNormals();
         stamp(&NvFlexTimers::updateTriangles);
-    }
-    if(numRigids) {
-        run("rigid",numRigids,{&x,&clusters,&local,&rotation,&center},1);
-        if(rigidNormals.bytes)
-            run("rigid_normals",n,{&ids,&clusterStarts,&membership,&rotation,&rigidNormals,&normals});
     }
     run("density",n,{&ids,&x,&phase,&counts,&neighbors,&lambda,&density,&normals});
     run("smooth",n,{&ids,&x,&phase,&counts,&neighbors,&smoothed,&normals});

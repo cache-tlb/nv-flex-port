@@ -76,6 +76,27 @@ float distanceTo(Shape s,vec3 p,vec3 start,out vec3 n) {
         return length(p)-g.x;
     }
     if(kind==2) {
+        // Intersect the swept center with the local box. A fast particle
+        // can end up closer to the exit face, or cross both in one step.
+        vec3 path=p-start;
+        if(any(greaterThan(abs(start),g))) {
+            float enter=0.,leave=1.;
+            int face=-1;
+            for(int k=0;k<3;++k) {
+                if(abs(path[k])<1e-9) {
+                    if(abs(start[k])>g[k]) leave=-1.;
+                    continue;
+                }
+                vec2 times=(vec2(-g[k],g[k])-start[k])/path[k];
+                float nearTime=min(times.x,times.y);
+                if(nearTime>enter) { enter=nearTime; face=k; }
+                leave=min(leave,max(times.x,times.y));
+            }
+            if(face>=0 && enter<=leave) {
+                n=vec3(0); n[face]=-sign(path[face]);
+                return dot(n,p)-g[face];
+            }
+        }
         vec3 q=abs(p)-g;
         float inside=max(q.x,max(q.y,q.z));
         if(inside>0.) n=unit(sign(p)*max(vec3(0),q));
@@ -120,7 +141,7 @@ void main() {
         if(k<0) {
             plane=worldPlanes[-k-1];
             if(dot(plane,vec4(p,1))>collision+margin) continue;
-            velocity=vec4(0,0,0,-1);
+            velocity=vec4(0,0,0,float(k));
         } else {
             Shape s=shapes[k];
             if((history[i].phase&s.info.x&0x7f000000)==0) continue;

@@ -30,4 +30,5 @@ void main() {
         delta[i].xyz=(delta[i].xyz*localDivisor(pairs)+sum)/localDivisor(pairs+float(num));
     else
         delta[i].xyz+=sum;
+    delta[i].w+=float(num);
 }

@@ -14,7 +14,12 @@ void main() {
         sum+=intBitsToFloat(links[k].z)*(goal-x[i].xyz);
     }
     if(n>0) {
-        vec3 target=sum/float(n);
-        delta[i].xyz+=target;
+        // Overlapping shapes share one Jacobi average with the contacts
+        // and springs. A zero-strain cluster still adds one constraint.
+        float count=delta[i].w;
+        if(localRelax>0.)
+            delta[i].xyz=(delta[i].xyz*localDivisor(count)+sum)/localDivisor(count+float(n));
+        else
+            delta[i].xyz+=sum;
     }
 }

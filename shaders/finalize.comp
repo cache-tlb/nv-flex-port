@@ -25,6 +25,5 @@ void main() {
     vec3 before=vec3(vel[i*3],vel[i*3+1],vel[i*3+2]);
     v=before+limitLength(v-before,maxAccel*dt);
     v=limitLength(v,maxSpeed);
-    if(length(v)<sleepSpeed && counts[i]>0) v=vec3(0);
     vel[i*3]=v.x; vel[i*3+1]=v.y; vel[i*3+2]=v.z;
 }

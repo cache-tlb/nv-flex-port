@@ -1,7 +1,7 @@
 #version 430
 #include "common.glsl"
 READ(0,int,ids); WRITE(1,vec4,x); WRITE(2,History,prev); WRITE(3,float,vel);
-READ(4,int,phase); READ(5,vec4,fields); READ(6,vec4,aero);
+READ(4,int,phase); READ(5,vec4,fields);
 void main() {
     PARTICLE;
     vec4 p=x[i];
@@ -9,7 +9,6 @@ void main() {
     vec3 v=vec3(vel[i*3],vel[i*3+1],vel[i*3+2]);
     if(p.w>0.) {
         vec3 acc=gravity.xyz*(fluid(phase[i])?buoyancy:1.);
-        if(triCount>0) acc+=aero[i].xyz;
         v+=acc*dt;
         for(int k=0;k<fieldCount;++k) {
             vec4 f=fields[k*2], cfg=fields[k*2+1];

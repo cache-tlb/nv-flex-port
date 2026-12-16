@@ -17,39 +17,41 @@ void main() {
             if(d>h) continue;
             vec3 dir=d>1e-7?r/d:vec3((i<j)?-1.:1.,0,0);
             bool fj=fluid(phase[j]);
-            // A rigid surface carries a signed-distance normal. Transfer
-            // pressure to its moving mass even just outside hard contact.
-            if(fi!=fj && sq(fi?multipliers[j].xyz:multipliers[i].xyz)>0.1) {
-                float share=w/(w+x[j].w);
-                dp+=dir*(1.-d/h)*(multipliers[i].w+multipliers[j].w)*(2.*pressure*share);
-            }
             if(fi && fj) {
                 dp+=dir*(1.-d/h)*(multipliers[i].w+multipliers[j].w);
                 // Cubic cohesive potential measured with two particles. The
                 // correction is repulsive below rest and zero outside support.
                 float q=d/h;
                 float force=(1.-q)*(q-rest)*(rest+(1.+rest)*q)/(rest*rest);
-                attraction-=dir*force;
+                // Different materials share pressure but have no cohesive bond.
+                if(((phase[i]^phase[j])&0xfffff)==0) attraction-=dir*force;
                 curvature+=multipliers[i].xyz-multipliers[j].xyz;
                 fluidNeighbors+=1.;
             }
             float gap=fi&&fj?0.:solidRest;
             float overlap=gap-d;
-            if(overlap>0.) {
-                if(fi!=fj) {
-                    vec3 normal=fi?multipliers[j].xyz:-multipliers[i].xyz;
-                    if(sq(normal)>0.1) {
-                        // Follow the rigid surface, even if a fluid particle
-                        // crossed into its interior during the time step.
-                        float facing=dot(dir,normal);
-                        if(facing<0.) dir=unit(dir-2.*facing*normal);
-                        dir=unit(dir+normal);
+            if(gap>0. && overlap>=0.) {
+                // Use the deeper signed-distance sample. Interior contacts
+                // escape along the field gradient. At the surface reflect
+                // only the part of the separation pointing into the body.
+                vec4 a=multipliers[i], b=multipliers[j];
+                float depth=-min(a.w,b.w);
+                if(depth>0.) {
+                    vec3 normal=a.w<=b.w?-a.xyz:b.xyz;
+                    if(depth>gap) {
+                        dir=normal;
+                        overlap=depth;
+                    } else {
+                        dir-=2.*min(0.,dot(dir,normal))*normal;
                     }
                 }
-                float share=w/(w+x[j].w*exp(clamp(-shock*r.y,-8.,8.)));
+                float height=-dot(r,unit(gravity.xyz));
+                float share=w/(w+x[j].w*exp(clamp(-shock*height,-8.,8.)));
                 vec3 dx=r-(prev[i].xyz-prev[j].xyz);
                 vec3 slip=dx-dir*dot(dx,dir);
-                contact+=share*(overlap*dir-limitLength(slip,particleFriction*overlap));
+                vec3 frictionDelta=length(slip)<staticFriction*overlap?
+                    slip:limitLength(slip,particleFriction*overlap);
+                contact+=share*(overlap*dir-frictionDelta);
                 num+=1.;
             }
         }
@@ -59,6 +61,8 @@ void main() {
     float constraints=localDivisor(num+fluidNeighbors);
     float scale=h/constraints;
     float capillary=0.00028245*pow(rest/0.55,1.75);
-    vec3 fluidDp=limitLength(scale*(0.5*dp+cohesion*attraction+tension*capillary*curvature),0.25*h);
+    // PBF impulses scale with inverse mass. Rigid particles receive only
+    // the contact impulse. Their volume is already in the density sum.
+    vec3 fluidDp=limitLength(w*scale*(0.5*dp+cohesion*attraction+tension*capillary*curvature),0.25*h);
     delta[i]=vec4(fluidDp+contact/mix(1.,constraints,localRelax),num+fluidNeighbors);
 }
