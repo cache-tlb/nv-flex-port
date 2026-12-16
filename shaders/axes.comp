@@ -1,0 +1,52 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,int,phase); READ(3,int,counts); READ(4,int,neighbors);
+WRITE(5,vec4,q1); WRITE(6,vec4,q2); WRITE(7,vec4,q3);
+void diagonalize(inout mat3 a,inout mat3 axes) {
+    // Pivot on the largest off-diagonal covariance. Keep the rotation
+    // within 45 degrees so a nearly flat sheet does not swap its axes.
+    vec3 off=abs(vec3(a[1][2],a[0][2],a[0][1]));
+    int k=off.x>off.y ? (off.x>off.z?0:2) : (off.y>off.z?1:2);
+    int i=(k+1)%3, j=(k+2)%3;
+    float b=2.*a[i][j], d=a[i][i]-a[j][j];
+    if(abs(b)<1e-10) return;
+    float t=b/(d+(d<0.?-1.:1.)*sqrt(d*d+b*b));
+    float c=inversesqrt(1.+t*t),s=t*c;
+    mat3 r=mat3(1.);
+    r[i][i]=c; r[j][j]=c;
+    r[i][j]=s; r[j][i]=-s;
+    a=transpose(r)*a*r;
+    axes*=r;
+}
+void main() {
+    PARTICLE;
+    mat3 axes=mat3(1.);
+    // Only fluid samples enter the covariance. Use their already smoothed
+    // positions, and leave thin sheets and filaments free to flatten.
+    vec3 sizes=vec3(fluid(phase[i])?0.5*fluidRest:0.72*solidRest);
+    if(fluid(phase[i]) && anisotropy>0.) {
+        mat3 cov=mat3(0.);
+        vec3 mean=vec3(0);
+        float sum=0.;
+        EACH_NEIGHBOR {
+            if(!fluid(phase[j])) continue;
+            vec3 r=x[j].xyz-x[i].xyz;
+            float w=surfaceWeight(r);
+            r/=h;
+            mean+=r*w;
+            cov+=w*outerProduct(r,r);
+            sum+=w;
+        }
+        sum=max(sum,1e-8);
+        mean/=sum;
+        cov=cov/sum-outerProduct(mean,mean);
+        // Four pivot rotations reproduce the finite-iteration ellipsoids
+        // measured on the reference, including their residual shear.
+        for(int k=0;k<4;++k) diagonalize(cov,axes);
+        vec3 sigma=sqrt(max(vec3(cov[0][0],cov[1][1],cov[2][2]),vec3(0)));
+        sizes=h*clamp(anisotropy*sigma,axisMin,axisMax);
+    }
+    q1[i]=vec4(axes[0],sizes.x);
+    q2[i]=vec4(axes[1],sizes.y);
+    q3[i]=vec4(axes[2],sizes.z);
+}

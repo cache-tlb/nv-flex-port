@@ -1,0 +1,33 @@
+#version 430
+#include "common.glsl"
+struct Edge { int other; float rest, stiffness; };
+READ(0,int,ids); READ(1,vec4,x); READ(2,int,start); READ(3,Edge,edges); WRITE(4,vec4,delta);
+void main() {
+    PARTICLE;
+    if(x[i].w<=0.) return;
+    vec3 sum=vec3(0);
+    int num=start[i+1]-start[i];
+    if(num==0) return;
+    for(int k=start[i]; k<start[i+1]; ++k) {
+        Edge e=edges[k];
+        vec4 p=x[e.other];
+        vec3 r=x[i].xyz-p.xyz;
+        // Match the reference's squared-distance reduction. A second fused
+        // add changes rounding enough to move nearly slack tethers across
+        // the activation boundary after repeated constraint iterations.
+        precise float d2=fma(r.x,r.x,r.y*r.y)+r.z*r.z;
+        float d=sqrt(d2);
+        if(d<1e-8 || (e.stiffness<0. && d<=e.rest)) continue;
+        // Keep the signed extension in world units. Taking the ratio first
+        // rounds small strains away on a nearly relaxed cloth.
+        float share=x[i].w/(x[i].w+p.w);
+        sum+=share*abs(e.stiffness)*(e.rest-d)*(r*inversesqrt(d2));
+    }
+    // Spring and contact projections share a single local average. Slack
+    // tethers have zero displacement, but still participate in the divisor.
+    float pairs=delta[i].w;
+    if(localRelax>0.)
+        delta[i].xyz=(delta[i].xyz*localDivisor(pairs)+sum)/localDivisor(pairs+float(num));
+    else
+        delta[i].xyz+=sum;
+}

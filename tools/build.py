@@ -1,0 +1,88 @@
+"""Windows x64 build without a developer shell. CMake is also supported."""
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+import os
+import shutil
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+build = root / "build"
+reference = "--reference" in sys.argv
+gen = build / ("cuda-reference" if reference else "generated")
+obj = build / "obj"
+dest = build / "bin/Release"
+for d in (obj, dest):
+    d.mkdir(parents=True, exist_ok=True)
+flex = root / "ref/FleX"
+sdl = flex / "external/SDL2-2.0.4"
+vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+vs = Path(subprocess.check_output([vswhere, "-latest", "-products", "*", "-requires",
+          "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"], text=True).strip())
+vc = sorted((vs / "VC/Tools/MSVC").glob("14.*"))[-1]
+bin_dir = vc / "bin/Hostx64/x64"
+kits = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10"
+sdk = sorted((kits / "Include").glob("10.*"))[-1].name
+includes = [vc/"include", *[kits/"Include"/sdk/d for d in ("ucrt","shared","um","winrt")],
+            flex, flex/"demo", flex/"demo/opengl", flex/"include", sdl/"include", flex/"external/glad/include",root/"src"]
+libs = [vc/"lib/x64", kits/"Lib"/sdk/"um/x64", kits/"Lib"/sdk/"ucrt/x64", sdl/"lib/x64"]
+os.environ["INCLUDE"] = os.pathsep.join(map(str,includes))
+os.environ["LIB"] = os.pathsep.join(map(str,libs))
+os.environ["PATH"] = str(bin_dir)+os.pathsep+os.environ["PATH"]
+
+def copy(src, dst):
+    if not Path(dst).exists() or Path(src).stat().st_mtime_ns > Path(dst).stat().st_mtime_ns:
+        shutil.copy2(src, dst)
+
+for src,dst in [(flex/"data",build/"data"), (root/"shaders",dest/"shaders")]:
+    shutil.copytree(src,dst,dirs_exist_ok=True,copy_function=copy)
+for p in (sdl/"lib/x64/SDL2.dll", flex/"LICENSE.txt"):
+    copy(p,dest/p.name)
+if "--stage" in sys.argv:
+    sys.exit()
+inputs = [Path("tools/adapt.py"), flex/"extensions/flexExtMovingFrame.cpp", *[flex/"demo"/p for p in (
+    "main.cpp","opengl/shadersGL.cpp","shadersDemoContext.cpp","helpers.h",
+    "scenes.h","scenes/softbody.h","scenes/localspacecloth.h","scenes/localspacefluid.h",
+    "scenes/googun.h","scenes/initialoverlap.h")]]
+if reference:
+    subprocess.run([sys.executable,"tools/adapt.py",flex,gen,"--reference"], check=True)
+elif not (gen/"main.cpp").exists() or max(p.stat().st_mtime for p in inputs) > (gen/"main.cpp").stat().st_mtime:
+    subprocess.run([sys.executable,"tools/adapt.py",flex,gen],check=True)
+engine = [*Path("src").glob("*.cpp"), flex/"external/glad/src/glad.c"]
+demo = [*gen.glob("*.cpp"), flex/"demo/imgui.cpp", flex/"demo/opengl/shader.cpp", flex/"demo/opengl/imguiRenderGL.cpp",
+        *[flex/"core"/(p+".cpp") for p in "aabbtree core extrude maths mesh perlin pfm platform png sdf tga voxelize".split()],
+        *(p for p in (flex/"extensions").glob("*.cpp") if p.name!="flexExtMovingFrame.cpp")]
+tests = [Path("tests/tests.cpp")]
+if reference:
+    demo = [p for p in demo if p.parent != flex/"extensions"]
+    engine = tests = []
+headers = max(p.stat().st_mtime for p in Path("src").glob("*.h"))
+test_headers = max(p.stat().st_mtime for p in Path("tests").glob("*.h"))
+def compile_file(p):
+    target = obj/(p.stem+".obj")
+    dep = headers if not p.is_relative_to(flex) else 0
+    if p in tests:
+        dep = max(dep, test_headers)
+    if target.exists() and target.stat().st_mtime>max(p.stat().st_mtime,dep,Path(__file__).stat().st_mtime):
+        return
+    # Match the SDK toolchain's evaluation order for the two Randf arguments in Goo Gun.
+    standard="/std:c++14" if p.name in ("main.cpp","cuda_main.cpp") else "/std:c++17"
+    subprocess.run([bin_dir/"cl.exe","/nologo","/c","/O2","/EHsc","/MD","/utf-8","/DNDEBUG","/D_HAS_AUTO_PTR_ETC=1","/D_HAS_STD_BYTE=0","/DWIN32",
+        "/D_CRT_SECURE_NO_WARNINGS","/DSDL_MAIN_HANDLED",standard,"/wd4244","/wd4267","/wd4305",
+        "/wd4996","/Fo"+str(target),p],check=True)
+with ThreadPoolExecutor(6) as pool:
+    list(pool.map(compile_file,engine+demo+tests))
+if reference:
+    # Only this separate reference executable links the original Release DLLs.
+    subprocess.run([bin_dir/"link.exe","/nologo","/OPT:REF","/SUBSYSTEM:CONSOLE","/OUT:"+str(dest/"cuda_reference.exe"),
+        *[obj/(p.stem+".obj") for p in demo], *[flex/"lib/win64"/("NvFlex"+p+"_x64.lib")
+        for p in ("ReleaseCUDA","ExtReleaseCUDA","DeviceRelease")],"SDL2.lib","opengl32.lib","user32.lib",
+        "gdi32.lib","shell32.lib","winmm.lib","advapi32.lib","ole32.lib"],check=True)
+    sys.exit(0)
+subprocess.run([bin_dir/"lib.exe","/nologo","/OUT:"+str(dest/"flexgl.lib"),
+    *[obj/(p.stem+".obj") for p in engine]],check=True)
+for name,files in (("flex_demo",demo),("flex_tests",tests)):
+    subprocess.run([bin_dir/"link.exe","/nologo","/OPT:REF","/SUBSYSTEM:CONSOLE","/OUT:"+str(dest/(name+".exe")),
+        *[obj/(p.stem+".obj") for p in files],dest/"flexgl.lib","SDL2.lib","opengl32.lib","user32.lib","gdi32.lib",
+        "shell32.lib","winmm.lib","advapi32.lib","ole32.lib"],check=True)

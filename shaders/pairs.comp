@@ -1,0 +1,64 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,vec4,prev); READ(3,int,phase);
+READ(4,int,counts); READ(5,int,neighbors); READ(6,vec4,multipliers); WRITE(7,vec4,delta);
+void main() {
+    PARTICLE;
+    vec3 dp=vec3(0), contact=vec3(0), attraction=vec3(0);
+    float num=0., w=x[i].w;
+    bool fi=fluid(phase[i]);
+    float fluidNeighbors=0.;
+    float rest=clamp(fluidRest/h,0.15,1.);
+    vec3 curvature=vec3(0);
+    if(w>0.) {
+        EACH_NEIGHBOR {
+            vec3 r=x[i].xyz-x[j].xyz;
+            float d=length(r);
+            if(d>h) continue;
+            vec3 dir=d>1e-7?r/d:vec3((i<j)?-1.:1.,0,0);
+            bool fj=fluid(phase[j]);
+            // A rigid surface carries a signed-distance normal. Transfer
+            // pressure to its moving mass even just outside hard contact.
+            if(fi!=fj && sq(fi?multipliers[j].xyz:multipliers[i].xyz)>0.1) {
+                float share=w/(w+x[j].w);
+                dp+=dir*(1.-d/h)*(multipliers[i].w+multipliers[j].w)*(2.*pressure*share);
+            }
+            if(fi && fj) {
+                dp+=dir*(1.-d/h)*(multipliers[i].w+multipliers[j].w);
+                // Cubic cohesive potential measured with two particles. The
+                // correction is repulsive below rest and zero outside support.
+                float q=d/h;
+                float force=(1.-q)*(q-rest)*(rest+(1.+rest)*q)/(rest*rest);
+                attraction-=dir*force;
+                curvature+=multipliers[i].xyz-multipliers[j].xyz;
+                fluidNeighbors+=1.;
+            }
+            float gap=fi&&fj?0.:solidRest;
+            float overlap=gap-d;
+            if(overlap>0.) {
+                if(fi!=fj) {
+                    vec3 normal=fi?multipliers[j].xyz:-multipliers[i].xyz;
+                    if(sq(normal)>0.1) {
+                        // Follow the rigid surface, even if a fluid particle
+                        // crossed into its interior during the time step.
+                        float facing=dot(dir,normal);
+                        if(facing<0.) dir=unit(dir-2.*facing*normal);
+                        dir=unit(dir+normal);
+                    }
+                }
+                float share=w/(w+x[j].w*exp(clamp(-shock*r.y,-8.,8.)));
+                vec3 dx=r-(prev[i].xyz-prev[j].xyz);
+                vec3 slip=dx-dir*dot(dx,dir);
+                contact+=share*(overlap*dir-limitLength(slip,particleFriction*overlap));
+                num+=1.;
+            }
+        }
+    }
+    // Local relaxation controls the maximum sum of pair weights. A zero
+    // factor still averages neighbors, and a single pair always acts fully.
+    float constraints=localDivisor(num+fluidNeighbors);
+    float scale=h/constraints;
+    float capillary=0.00028245*pow(rest/0.55,1.75);
+    vec3 fluidDp=limitLength(scale*(0.5*dp+cohesion*attraction+tension*capillary*curvature),0.25*h);
+    delta[i]=vec4(fluidDp+contact/mix(1.,constraints,localRelax),num+fluidNeighbors);
+}

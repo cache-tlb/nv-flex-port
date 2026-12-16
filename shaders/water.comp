@@ -1,0 +1,99 @@
+#version 430
+layout(local_size_x=16,local_size_y=16) in;
+layout(r32ui,binding=1) readonly uniform uimage2D optical;
+layout(rg32f,binding=2) readonly uniform image2D filtered;
+layout(rgba16f,binding=3) writeonly uniform image2D shaded;
+layout(binding=0) uniform sampler2D scene;
+layout(binding=1) uniform sampler2DShadow shadowMap;
+layout(location=0) uniform mat4 view;
+layout(location=4) uniform mat4 lightMatrix;
+layout(location=8) uniform vec3 light;
+layout(location=9) uniform vec4 tint;
+layout(location=10) uniform vec4 config;
+layout(location=11) uniform bool opaque;
+vec3 position(ivec2 p,float z) {
+    vec2 uv=(vec2(p)+0.5)/vec2(imageSize(filtered));
+    return z*vec3((uv*2.-1.)/config.xy,-1);
+}
+// Choose the one-sided depth difference least likely to cross a gap.
+vec3 tangent(ivec2 p,ivec2 stepDir,vec3 origin) {
+    ivec2 hi=imageSize(filtered)-1;
+    float loZ=imageLoad(filtered,clamp(p-stepDir,ivec2(0),hi)).r;
+    float hiZ=imageLoad(filtered,clamp(p+stepDir,ivec2(0),hi)).r;
+    if(loZ<=0. && hiZ<=0.) return position(p+stepDir,-origin.z)-origin;
+    if(hiZ<=0. || (loZ>0. && abs(loZ+origin.z)<abs(hiZ+origin.z)))
+        return origin-position(p-stepDir,loZ);
+    return position(p+stepDir,hiZ)-origin;
+}
+vec3 surfaceNormal(ivec2 p,vec3 origin) {
+    return normalize(cross(tangent(p,ivec2(1,0),origin),tangent(p,ivec2(0,1),origin)));
+}
+float thicknessAt(ivec2 p) {
+    return min(float(imageLoad(optical,clamp(p,ivec2(0),imageSize(optical)-1)).r)/255.,1.);
+}
+float pathLength(vec2 uv,vec2 dx,vec2 dy) {
+    vec2 size=vec2(imageSize(optical));
+    if(max(length(size*dx),length(size*dy))>1.)
+        return max(0.3,thicknessAt(ivec2(floor(size*uv))));
+    vec2 samplePos=vec2(imageSize(optical))*uv-0.5;
+    ivec2 p=ivec2(floor(samplePos));
+    vec2 t=fract(samplePos);
+    return clamp(mix(mix(thicknessAt(p),thicknessAt(p+ivec2(1,0)),t.x),
+                     mix(thicknessAt(p+ivec2(0,1)),thicknessAt(p+1),t.x),t.y),0.3,1.);
+}
+// A compute pass has no implicit texture gradients. Recover the footprint
+// of each distorted lookup from the same 2x2 pixel quad as a fragment shader.
+shared vec4 coords[256];
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    bool inside=all(lessThan(p,imageSize(filtered)));
+    float z=inside?imageLoad(filtered,p).x:0.;
+    vec3 eye=position(p,z>0.?z:1.);
+    vec3 n=z>0.?surfaceNormal(p,eye):vec3(0.,0.,1.);
+    vec3 v=normalize(-eye);
+    vec3 world=transpose(mat3(view))*(eye-view[3].xyz);
+    vec2 uv=(vec2(p)+0.5)/vec2(imageSize(filtered));
+    vec2 bend=vec2(0.75,1.)*config.z;
+    vec2 transmittedUV=uv+0.025*bend*n.xy*smoothstep(0.1,0.4,world.y);
+    vec3 ray=reflect(-v,n);
+    vec2 reflectedUV=uv+0.1*bend*ray.xy/(-eye.z);
+    uint lane=gl_LocalInvocationIndex;
+    vec4 sampleUV=vec4(transmittedUV,reflectedUV);
+    coords[lane]=sampleUV;
+    barrier();
+    if(z<=0.) return;
+    vec4 dx=coords[lane^1u]-sampleUV;
+    vec4 dy=coords[lane^16u]-sampleUV;
+    vec3 axis=-vec3(lightMatrix[0].w,lightMatrix[1].w,lightMatrix[2].w);
+    vec3 l=normalize(dot(axis,axis)>1e-6?axis:light-world);
+    vec4 shadow=lightMatrix*vec4(world+l*0.15,1);
+    vec3 uvz=0.5+0.5*shadow.xyz/shadow.w;
+    const vec2 taps[8]=vec2[](
+        vec2(-.326212,-.405810),vec2(-.840144,-.073580),
+        vec2(-.695914, .457137),vec2(-.203345, .620716),
+        vec2( .962340,-.194983),vec2( .473434,-.480026),
+        vec2( .519456, .767022),vec2( .185461,-.893124));
+    float visibility=1.;
+    if(all(greaterThanEqual(uvz.xy,vec2(0))) && all(lessThanEqual(uvz.xy,vec2(1)))) {
+        visibility=0.;
+        for(int i=0;i<8;++i)
+            visibility+=.125*textureLod(shadowMap,uvz+vec3(.002*taps[i],0),0.);
+    }
+    l=mat3(view)*l;
+    // The demo composites directly in framebuffer color space. Sample
+    // optical thickness along the refracted ray, not at the view pixel.
+    vec3 absorption=1.-(1.-tint.rgb)*(0.8*pathLength(transmittedUV,dx.xy,dy.xy));
+    vec3 transmitted=textureGrad(scene,transmittedUV,dx.xy,dy.xy).rgb*(absorption*tint.a);
+    vec3 reflected=textureGrad(scene,reflectedUV,dx.zw,dy.zw).rgb;
+    reflected*=visibility*smoothstep(0.05,0.3,world.y);
+    float sky=smoothstep(0.15,0.25,(transpose(mat3(view))*ray).y)*visibility;
+    reflected+=mix(vec3(0.1,0.1,0.2),vec3(0.12,0.24,0.48),sky);
+    float fresnel=0.1+0.9*pow(1.-clamp(dot(n,v),0.,1.),3.);
+    float specular=1.2*pow(clamp(dot(n,normalize(l+v)),0.,1.),400.);
+    vec2 spot=2.*uvz.xy-1.;
+    float intensity=max(0.05,1.-smoothstep(0.5,1.,dot(spot,spot)));
+    float diffuse=(0.5+0.5*dot(n,l)*intensity)*max(visibility,0.4);
+    vec3 base=tint.rgb*mix(vec3(0.29,0.379,0.59),vec3(1.),diffuse);
+    vec3 color=mix(base,mix(transmitted,reflected,fresnel)+specular,tint.a);
+    imageStore(shaded,p,vec4(opaque?n*0.5+0.5:color,1));
+}

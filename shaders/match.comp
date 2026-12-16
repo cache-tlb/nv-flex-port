@@ -1,0 +1,20 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,int,starts); READ(3,ivec4,links);
+READ(4,Member,members); READ(5,vec4,rotation); READ(6,float,center); WRITE(7,vec4,delta);
+void main() {
+    PARTICLE;
+    if(x[i].w<=0.) return;
+    int n=starts[i+1]-starts[i];
+    vec3 sum=vec3(0);
+    for(int k=starts[i];k<starts[i+1];++k) {
+        int r=links[k].x;
+        vec3 pos=vec3(center[3*r],center[3*r+1],center[3*r+2]);
+        vec3 goal=pos+rotateQ(rotation[r],members[links[k].y].rest);
+        sum+=intBitsToFloat(links[k].z)*(goal-x[i].xyz);
+    }
+    if(n>0) {
+        vec3 target=sum/float(n);
+        delta[i].xyz+=target;
+    }
+}

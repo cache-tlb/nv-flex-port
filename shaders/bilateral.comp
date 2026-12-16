@@ -1,0 +1,42 @@
+#version 430
+layout(local_size_x=16,local_size_y=16) in;
+layout(r32ui,binding=0) readonly uniform uimage2D depth;
+layout(rg32f,binding=2) writeonly uniform image2D filtered;
+layout(location=0) uniform vec3 config;
+
+// A 5-pixel halo covers the largest filter. Load it once per 16x16 tile.
+shared float tile[26*26];
+void main() {
+    ivec2 size=imageSize(depth);
+    ivec2 base=ivec2(gl_WorkGroupID.xy)*16-5;
+    for(int i=int(gl_LocalInvocationIndex);i<26*26;i+=256) {
+        ivec2 q=clamp(base+ivec2(i%26,i/26),ivec2(0),size-1);
+        tile[i]=uintBitsToFloat(imageLoad(depth,q).r);
+    }
+    barrier();
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(p,size))) return;
+    int center=(p.y-base.y)*26+p.x-base.x;
+    float z=tile[center];
+    if(isinf(z) || z<=0.) { imageStore(filtered,p,vec4(0)); return; }
+
+    float radius=clamp(.5*config.x*size.y*config.z/z,.001,5.);
+    int taps=int(ceil(radius));
+    float edge=1.+radius-float(taps);
+    float total=0.,support=0.,sum=0.;
+    for(int j=-taps;j<=taps;++j) for(int i=-taps;i<=taps;++i) {
+        float other=tile[center+26*j+i];
+        if(isinf(other)) continue;
+        float dz=(other-z)*5.5*max(.01,config.y);
+        float coverage=max(abs(i),abs(j))==taps?edge:1.;
+        float range=exp(-dz*dz)*coverage;
+        float w=range*exp(-float(i*i+j*j)/(radius*radius));
+        support+=range;
+        total+=w;
+        sum+=w*other;
+    }
+    // Retain the unfiltered fragment at silhouettes with little support.
+    float side=2.*radius+1.;
+    float result=mix(z,sum/total,support/(side*side));
+    imageStore(filtered,p,vec4(result,0,0,0));
+}

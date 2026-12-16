@@ -1,0 +1,70 @@
+#version 430
+#include "common.glsl"
+READ(0,vec4,x); READ(1,Cluster,clusters); WRITE(2,Member,members);
+WRITE(3,vec4,rotation); WRITE(4,float,center);
+shared vec3 partial[128];
+shared vec3 com;
+shared vec4 result;
+vec3 reduce(vec3 value) {
+    uint lane=gl_LocalInvocationID.x;
+    partial[lane]=value;
+    barrier();
+    for(uint s=64u;s>0u;s>>=1u) {
+        if(lane<s) partial[lane]+=partial[lane+s];
+        barrier();
+    }
+    vec3 total=partial[0];
+    barrier();
+    return total;
+}
+vec4 extractRotation(mat3 cov,vec4 q) {
+    if(dot(q,q)<1e-8) q=vec4(0,0,0,1);
+    q=normalize(q);
+    // Iterative polar decomposition, seeded with the preceding orientation.
+    for(int k=0;k<8;++k) {
+        vec3 omega=vec3(0);
+        float trace=0.;
+        for(int a=0;a<3;++a) {
+            vec3 axis=rotateQ(q,mat3(1.)[a]);
+            omega+=cross(axis,cov[a]);
+            trace+=dot(axis,cov[a]);
+        }
+        omega/=abs(trace)+1e-10;
+        if(sq(omega)<1e-12) break;
+        vec3 v=0.5*limitLength(omega,1.);
+        q=normalize(q+vec4(q.w*v+cross(v,q.xyz),-dot(v,q.xyz)));
+    }
+    return q;
+}
+void main() {
+    int r=int(gl_WorkGroupID.x), lane=int(gl_LocalInvocationID.x);
+    if(r>=workCount) return;
+    Cluster c=clusters[r];
+    vec3 sum=vec3(0);
+    for(int k=lane;k<c.count;k+=128) sum+=x[members[c.start+k].particle].xyz;
+    vec3 pos=reduce(sum)/max(1.,float(c.count));
+    if(lane==0) {
+        com=pos;
+        for(int a=0;a<3;++a) center[3*r+a]=pos[a];
+    }
+    barrier();
+    mat3 cov=mat3(0.);
+    for(int k=lane;k<c.count;k+=128) {
+        Member m=members[c.start+k];
+        cov+=outerProduct(x[m.particle].xyz-com,m.rest);
+    }
+    for(int k=0;k<3;++k) cov[k]=reduce(cov[k]);
+    if(lane==0) {
+        result=extractRotation(cov,rotation[r]);
+        rotation[r]=result;
+    }
+    barrier();
+    if(c.creep>0.) {
+        for(int k=lane;k<c.count;k+=128) {
+            Member m=members[c.start+k];
+            vec3 change=inverseQ(result,x[m.particle].xyz-com)-m.rest;
+            if(length(change)>c.threshold)
+                members[c.start+k].rest+=change*min(1.,c.creep*dt);
+        }
+    }
+}

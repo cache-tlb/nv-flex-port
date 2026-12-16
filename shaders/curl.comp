@@ -1,0 +1,28 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,int,phase); READ(3,int,counts);
+READ(4,int,neighbors); READ(5,vec4,tmp); WRITE(6,vec4,omega);
+void main() {
+    PARTICLE;
+    vec3 w=vec3(0);
+    float divergence=0.,rho=0.;
+    if(fluid(phase[i])) {
+        EACH_NEIGHBOR {
+            if(!fluid(phase[j])) continue;
+            vec3 dv=tmp[j].xyz-tmp[i].xyz;
+            vec3 r=x[j].xyz-x[i].xyz;
+            w-=cross(gradient(r),dv);
+            if(foamLimit>0) {
+                float kernel=weight(r);
+                rho+=invDensity*kernel;
+                // Relative motion along the separation vector ejects spray.
+                // Tangential shear contributes half as much as separation.
+                divergence+=kernel*max(0.,length(dv)+dot(unit(r),dv));
+            }
+        }
+    }
+    // Calibrated against the CUDA pair response. The squared kernel has
+    // support h, and the surface contribution vanishes at half density.
+    float source=(45./3.14159265)*divergence*max(0.,1.-2.*rho)/(h*h*h);
+    omega[i]=vec4(w,source);
+}

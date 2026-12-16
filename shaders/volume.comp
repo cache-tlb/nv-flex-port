@@ -1,0 +1,23 @@
+#version 430
+#include "common.glsl"
+READ(0,vec4,x); READ(1,Face,faces); WRITE(2,Balloon,balloons);
+shared float values[128];
+void main() {
+    int b=int(gl_WorkGroupID.x),lane=int(gl_LocalInvocationID.x);
+    if(b>=workCount) return;
+    Balloon config=balloons[b];
+    float volume=0.;
+    // Match ClothMesh's six-times-signed-volume convention.
+    for(int k=lane;k<config.count;k+=128) {
+        Face f=faces[config.start+k];
+        vec3 a=x[f.a].xyz;
+        volume+=dot(a,cross(x[f.b].xyz-a,x[f.c].xyz-a));
+    }
+    values[lane]=volume;
+    barrier();
+    for(int stride=64;stride>0;stride/=2) {
+        if(lane<stride) values[lane]+=values[lane+stride];
+        barrier();
+    }
+    if(lane==0) balloons[b].multiplier=(config.target-values[0])*config.scale;
+}

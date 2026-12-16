@@ -1,0 +1,29 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,int,phase); READ(3,int,counts);
+READ(4,int,neighbors); WRITE(5,vec4,multipliers); WRITE(6,float,density); READ(7,vec4,normals);
+void main() {
+    PARTICLE;
+    float rho=0.,boundary=0.;
+    vec3 surface=vec3(0);
+    if(fluid(phase[i])) {
+        vec3 sum=vec3(0);
+        EACH_NEIGHBOR {
+            vec3 r=x[i].xyz-x[j].xyz;
+            if(!fluid(phase[j])) {
+                boundary+=weight(r)*invDensity;
+                continue;
+            }
+            rho+=weight(r)*invDensity;
+            sum+=gradient(r);
+        }
+        surface=-sum/(2.*invDensity);
+
+    }
+    if(!fluid(phase[i]) && normals[i].w<0.) surface=normals[i].xyz;
+    density[i]=rho;
+    // Unilateral PBF multiplier. Average the gradients in the pair solve.
+    // Solid neighbors displace fluid. They contribute to the pressure
+    // constraint, while the reported fluid density excludes this volume.
+    multipliers[i]=vec4(surface,max(rho+pressure*boundary-1.,0.));
+}

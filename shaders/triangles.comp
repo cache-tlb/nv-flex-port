@@ -1,0 +1,11 @@
+#version 430
+#include "common.glsl"
+READ(0,vec4,x); READ(1,Face,faces); WRITE(2,float,triNormal);
+void main() {
+    int i=int(gl_GlobalInvocationID.x);
+    if(i>=workCount) return;
+    Face f=faces[i];
+    vec3 a=x[f.a].xyz;
+    vec3 n=unit(cross(x[f.b].xyz-a,x[f.c].xyz-a));
+    for(int k=0;k<3;++k) triNormal[3*i+k]=n[k];
+}

@@ -1,0 +1,22 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,float,vel); READ(3,int,starts); READ(4,int,incident);
+READ(5,Face,faces); WRITE(6,vec4,normals); WRITE(7,vec4,aero);
+void main() {
+    PARTICLE;
+    vec3 normal=vec3(0),force=vec3(0);
+    vec3 v=wind.xyz-vec3(vel[3*i],vel[3*i+1],vel[3*i+2]);
+    vec3 direction=unit(v);
+    for(int k=starts[i];k<starts[i+1];++k) {
+        Face f=faces[incident[k]];
+        vec3 a=x[f.a].xyz;
+        vec3 n=cross(x[f.b].xyz-a,x[f.c].xyz-a);
+        normal+=n;
+        float size=abs(dot(v,unit(n)));
+        vec3 liftAxis=unit(n-direction*dot(n,direction))*sign(dot(v,n));
+        force+=size*(drag*direction+lift*liftAxis);
+    }
+    if(sq(normal)>1e-18) normals[i]=vec4(normalize(normal),0);
+    float samples=max(1.,float(starts[i+1]-starts[i]));
+    aero[i]=vec4(limitLength(force*x[i].w/(samples*dt),maxAccel),0);
+}

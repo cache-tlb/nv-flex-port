@@ -1,0 +1,22 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,int,phase); READ(3,int,counts); READ(4,int,neighbors);
+WRITE(5,vec4,smoothed); WRITE(6,vec4,normals);
+void main() {
+    PARTICLE;
+    vec3 p=x[i].xyz, sum=vec3(0),normal=vec3(0);
+    float w=0.;
+    if(fluid(phase[i])) {
+        EACH_NEIGHBOR {
+            vec3 r=x[j].xyz-p;
+            float a=surfaceWeight(r);
+            sum+=a*r;
+            normal+=gradient(r);
+            w+=a;
+        }
+        normals[i]=vec4(unit(normal),0);
+    }
+    // Include nearby solids in the Laplacian, and taper the displacement
+    // for isolated droplets instead of pulling them to the next particle.
+    smoothed[i]=vec4(p+smoothing*sum/max(w,3.5),x[i].w);
+}

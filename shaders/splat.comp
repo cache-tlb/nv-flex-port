@@ -1,0 +1,79 @@
+#version 430
+// One cooperative 8x8 group per ellipsoid. Atomic min on positive IEEE
+// distances and a fixed-point optical path sum are independent of draw order.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Positions { vec4 pos[]; };
+layout(std430,binding=1) readonly buffer Major { vec4 a[]; };
+layout(std430,binding=2) readonly buffer Middle { vec4 b[]; };
+layout(std430,binding=3) readonly buffer Minor { vec4 c[]; };
+layout(std430,binding=4) readonly buffer Active { int ids[]; };
+layout(location=0) uniform mat4 view;
+layout(location=4) uniform vec2 projection;
+layout(location=5) uniform ivec2 range;
+layout(location=6) uniform float radius;
+layout(location=7) uniform int mode;
+layout(location=8) uniform vec2 depthProjection;
+layout(binding=0) uniform sampler2D opaqueDepth;
+layout(r32ui,binding=0) uniform uimage2D depth;
+layout(r32ui,binding=1) uniform uimage2D thickness;
+void main() {
+    int tid=int(gl_WorkGroupID.x+gl_NumWorkGroups.x*gl_WorkGroupID.y);
+    if(tid>=range.x) return;
+    int i=ids[tid+range.y];
+    vec3 p=(view*vec4(pos[i].xyz,1)).xyz;
+    vec3 lengths=vec3(a[i].w,b[i].w,c[i].w);
+    mat3 basis=mat3(a[i].xyz,b[i].xyz,c[i].xyz);
+    if(mode!=0) { lengths=vec3(radius); basis=mat3(1.); }
+    if(min(lengths.x,min(lengths.y,lengths.z))<1e-6) {
+        lengths=vec3(radius*1.36);
+        basis=mat3(1.);
+    }
+    float r=max(lengths.x,max(lengths.y,lengths.z));
+    if(p.z>=-0.001) return;
+    vec2 size=vec2(imageSize(depth));
+    vec2 center=(0.5+0.5*projection*p.xy/(-p.z))*size;
+    // The thickness target in the SDK is RGBA8. Each additive blend rounds
+    // before the next sprite, so the 0.005 peak contributes zero or one
+    // UNORM step per pixel. The measured transition is at chord length
+    // 0.4403 on the reference GPU. Saturation can wait until sampling.
+    ivec2 lane=ivec2(gl_LocalInvocationID.xy);
+    if(mode==0 && all(greaterThanEqual(center,vec2(0))) && all(lessThan(center,size))) {
+        float zWindow=0.5-0.5*(depthProjection.x+depthProjection.y/p.z);
+        float opticalRadius=2.*radius*size.y*projection.y/(-p.z);
+        float footprint=opticalRadius*sqrt(1.-0.4403*0.4403);
+        ivec2 begin=ivec2(max(floor(center-footprint),vec2(0)));
+        ivec2 end=ivec2(min(ceil(center+footprint),size));
+        for(int y=begin.y+lane.y;y<end.y;y+=8) for(int x=begin.x+lane.x;x<end.x;x+=8) {
+            vec2 d=vec2(x,y)+0.5-center;
+            if(dot(d,d)>footprint*footprint || zWindow>=texelFetch(opaqueDepth,ivec2(x,y),0).r) continue;
+            imageAtomicAdd(thickness,ivec2(x,y),1u);
+        }
+    }
+    vec2 extent=0.5*size*projection*r*(1.+abs(p.xy/p.z))/max(-p.z-r,0.001)+1.;
+    ivec2 lo=ivec2(clamp(floor(center-extent),vec2(0),size));
+    ivec2 hi=ivec2(clamp(ceil(center+extent),vec2(0),size));
+    mat3 inv=transpose(mat3(view)*basis);
+    vec3 origin=-(inv*p)/lengths;
+    ivec2 start=lo+ivec2(gl_LocalInvocationID.xy);
+    for(int y=start.y;y<hi.y;y+=8) for(int x=start.x;x<hi.x;x+=8) {
+        ivec2 pixel=ivec2(x,y);
+        vec3 ray=vec3(((vec2(pixel)+0.5)/size*2.-1.)/projection,-1.);
+        vec3 d=(inv*ray)/lengths;
+        float denom=dot(d,d);
+        float mid=-dot(origin,d)/denom;
+        vec3 nearest=origin+d*mid;
+        float disc=1.-dot(nearest,nearest);
+        if(disc<=0.) continue;
+        float span=sqrt(disc/denom);
+        float z=mid-span;
+        if(z<=0.001) continue;
+        if(mode==2) {
+            // ID resolution in a second pass avoids racing depth and material writes.
+            if(imageLoad(depth,pixel).r==floatBitsToUint(z))
+                imageAtomicMax(thickness,pixel,uint(i+1));
+        } else {
+            imageAtomicMin(depth,pixel,floatBitsToUint(z));
+
+        }
+    }
+}

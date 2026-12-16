@@ -1,0 +1,16 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,int,starts); READ(3,int,incident);
+READ(4,Face,faces); READ(5,Balloon,balloons); WRITE(6,vec4,delta);
+void main() {
+    PARTICLE;
+    if(x[i].w==0.) return;
+    vec3 sum=vec3(0);
+    for(int k=starts[i];k<starts[i+1];++k) {
+        Face f=faces[incident[k]];
+        if(f.balloon<0) continue;
+        vec3 a=x[f.a].xyz;
+        sum+=cross(x[f.b].xyz-a,x[f.c].xyz-a)*balloons[f.balloon].multiplier;
+    }
+    delta[i].xyz+=limitLength(sum*x[i].w,0.25*h);
+}

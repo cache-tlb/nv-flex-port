@@ -1,0 +1,10 @@
+#version 430
+layout(local_size_x=16,local_size_y=16) in;
+layout(r32ui,binding=0) writeonly uniform uimage2D depth;
+layout(r32ui,binding=1) writeonly uniform uimage2D thickness;
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(p,imageSize(depth)))) return;
+    imageStore(depth,p,uvec4(0x7f800000u));
+    imageStore(thickness,p,uvec4(0));
+}

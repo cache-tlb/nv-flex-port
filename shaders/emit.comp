@@ -1,0 +1,21 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); READ(2,int,phase); READ(3,vec4,tmp); READ(4,vec4,omega);
+WRITE(5,vec4,dst); WRITE(6,vec4,speed); WRITE(7,int,total);
+float random(inout uint state) {
+    state^=state<<13; state^=state>>17; state^=state<<5;
+    return float(state)*(1./4294967296.);
+}
+void main() {
+    PARTICLE;
+    if(!fluid(phase[i]) || foamLife<=frameTime || foamThreshold<=0.) return;
+    vec3 v=tmp[i].xyz;
+    float energy=sq(v)*omega[i].w;
+    if(energy<foamThreshold) return;
+    uint seed=uint(i+1)*2654435761u+uint(frameIndex)*747796405u;
+    int outIndex=atomicAdd(total[0],1);
+    if(outIndex>=foamLimit) { atomicMin(total[0],foamLimit); return; }
+    vec3 jitter=vec3(random(seed),random(seed),random(seed))-0.5;
+    dst[outIndex]=vec4(x[i].xyz+0.5*fluidRest*jitter,foamLife);
+    speed[outIndex]=vec4(v,0);
+}

@@ -1,0 +1,29 @@
+#version 430
+#include "common.glsl"
+struct Vertex { vec3 pos; int body; vec4 normal; ivec4 joints; vec4 weight; };
+READ(0,Vertex,vertices); READ(1,vec4,rot); READ(2,float,center);
+READ(3,vec4,x); READ(4,vec4,rest); READ(5,float,pivots); WRITE(6,vec4,outputData);
+layout(location=1) uniform bool soft;
+void main() {
+    int i=int(gl_GlobalInvocationID.x);
+    if(i>=workCount) return;
+    Vertex v=vertices[i];
+    vec3 position=vec3(0),normal=vec3(0);
+    for(int k=0;k<4;++k) {
+        int j=v.joints[k];
+        if(j<0 || v.weight[k]<=0.) continue;
+        int r=soft?v.body+j:v.body;
+        vec3 anchor,translation;
+        if(soft) {
+            anchor=vec3(pivots[3*j],pivots[3*j+1],pivots[3*j+2]);
+            translation=vec3(center[3*r],center[3*r+1],center[3*r+2]);
+        } else {
+            anchor=rest[j].xyz;
+            translation=x[j].xyz;
+        }
+        position+=v.weight[k]*(translation+rotateQ(rot[r],v.pos-anchor));
+        normal+=v.weight[k]*rotateQ(rot[r],v.normal.xyz);
+    }
+    outputData[2*i]=vec4(position,1);
+    outputData[2*i+1]=vec4(unit(normal),0);
+}

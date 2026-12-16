@@ -1,0 +1,22 @@
+#version 430
+#include "common.glsl"
+READ(0,int,ids); READ(1,vec4,x); WRITE(2,vec4,bounds);
+shared vec3 lower[128],upper[128];
+void main() {
+    int lane=int(gl_LocalInvocationID.x);
+    vec3 lo=vec3(3e38),hi=-lo;
+    for(int k=lane;k<workCount;k+=128) {
+        vec3 p=x[ids[k]].xyz;
+        lo=min(lo,p); hi=max(hi,p);
+    }
+    lower[lane]=lo; upper[lane]=hi;
+    barrier();
+    for(int s=64;s>0;s/=2) {
+        if(lane<s) {
+            lower[lane]=min(lower[lane],lower[lane+s]);
+            upper[lane]=max(upper[lane],upper[lane+s]);
+        }
+        barrier();
+    }
+    if(lane==0) { bounds[0]=vec4(lower[0],0); bounds[1]=vec4(upper[0],0); }
+}

@@ -1,0 +1,21 @@
+#version 430
+layout(local_size_x=128) in;
+layout(std430,binding=0) buffer Positions { vec4 x[]; };
+layout(std430,binding=1) buffer Velocities { float vel[]; };
+layout(location=0) uniform int count;
+layout(location=10) uniform float frameTime;
+layout(location=1) uniform mat4 transform;
+layout(location=5) uniform vec3 origin;
+layout(location=6) uniform vec3 acceleration;
+layout(location=7) uniform vec3 omega;
+layout(location=8) uniform vec3 tau;
+layout(location=9) uniform vec2 scales;
+void main() {
+    int i=int(gl_GlobalInvocationID.x);
+    if(i>=count) return;
+    vec3 p=x[i].xyz;
+    vec3 r=p-origin;
+    vec3 inertial=-scales.x*acceleration-scales.y*(cross(omega,cross(omega,r))+cross(tau,r));
+    x[i].xyz=(transform*vec4(p,1)).xyz;
+    for(int k=0;k<3;++k) vel[3*i+k]+=frameTime*inertial[k];
+}
