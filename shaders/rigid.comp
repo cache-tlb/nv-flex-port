@@ -1,10 +1,9 @@
 #version 430
 #include "common.glsl"
-READ(0,vec4,x); READ(1,Cluster,clusters); WRITE(2,Member,members);
+READ(0,vec4,x); READ(1,Cluster,clusters); READ(2,Member,members);
 WRITE(3,vec4,rotation); WRITE(4,float,center);
 shared vec3 partial[128];
 shared vec3 com;
-shared vec4 result;
 vec3 reduce(vec3 value) {
     uint lane=gl_LocalInvocationID.x;
     partial[lane]=value;
@@ -59,17 +58,5 @@ void main() {
         cov+=outerProduct(x[m.particle].xyz-com,m.rest);
     }
     for(int k=0;k<3;++k) cov[k]=reduce(cov[k]);
-    if(lane==0) {
-        result=extractRotation(cov,rotation[r]);
-        rotation[r]=result;
-    }
-    barrier();
-    if(c.creep>0.) {
-        for(int k=lane;k<c.count;k+=128) {
-            Member m=members[c.start+k];
-            vec3 change=inverseQ(result,x[m.particle].xyz-com)-m.rest;
-            if(length(change)>c.threshold)
-                members[c.start+k].rest+=change*min(1.,c.creep*dt);
-        }
-    }
+    if(lane==0) rotation[r]=extractRotation(cov,rotation[r]);
 }

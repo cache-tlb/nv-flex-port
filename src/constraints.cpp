@@ -84,6 +84,8 @@ void NvFlexSetRigids(NvFlexSolver* s,NvFlexBuffer* offsets,NvFlexBuffer* idx,NvF
     s->rotation.upload(q); s->center.upload(c);
     s->rigidNormals.alloc(normals?size_t(total)*16:0);
     transfer(s->rigidNormals,normals,16,true);
+    s->hasPlasticity=std::any_of(clusters.begin(),clusters.end(),
+        [](const Cluster& c) { return c.creep>0.f; });
     s->numRigids=n;
 }
 void NvFlexGetRigids(NvFlexSolver* s,NvFlexBuffer* offsets,NvFlexBuffer* idx,NvFlexBuffer* rest,

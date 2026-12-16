@@ -90,6 +90,10 @@ void NvFlexSolver::step(float dt,int substeps) {
             if(numRigids) {
                 run("rigid",numRigids,{&x,&clusters,&local,&rotation,&center},1);
                 run("match",n,{&ids,&x,&clusterStarts,&membership,&local,&rotation,&center,&delta});
+                // Match against the original rest pose for this iteration.
+                // Update the material before projecting the accumulated deltas.
+                if(hasPlasticity)
+                    run("plastic",numRigids,{&x,&prev,&clusters,&local,&rotation,&center},1);
                 if(rigidNormals.bytes)
                     run("rigid_normals",n,{&ids,&clusterStarts,&membership,&rotation,&rigidNormals,&normals});
                 stamp(&NvFlexTimers::solveShapes);

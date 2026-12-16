@@ -83,6 +83,7 @@ struct NvFlexSolver {
     std::vector<std::array<int,2>> ranges;
     struct Spring { int a,b; float length,k; };
     std::vector<Spring> springs;
+    bool hasPlasticity=false;
     Buffer rigidNormals,clusterStarts, membership, clusters, local, rotation, center;
     struct Skin { Buffer input,pivots,vertices; unsigned frame=0; };
     std::map<const void*,Skin> skins;
