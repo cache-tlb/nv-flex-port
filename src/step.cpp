@@ -69,8 +69,13 @@ void NvFlexSolver::step(float dt,int substeps) {
         c.step[2]=step;
         config.alloc(sizeof(c),&c);
         glBindBufferBase(GL_UNIFORM_BUFFER,0,config.id);
-        run("predict",n,{&ids,&x,&prev,&vel,&phase,&fields});
+        run("predict",n,{&ids,&x,&prev,&vel,&phase,&fields,&next});
         stamp(&NvFlexTimers::predict);
+        // GetBounds and the broad phase share the extent of the predicted positions.
+        run("bounds",n,{&ids,&x,&bounds},n);
+        glMemoryBarrier(GL_UNIFORM_BARRIER_BIT);
+        glBindBufferBase(GL_UNIFORM_BUFFER,1,bounds.id);
+        stamp(&NvFlexTimers::updateBounds);
         head.clear(-1);
         run("grid",n,{&ids,&x,&head,&next});
         stamp(&NvFlexTimers::createGrid);
@@ -108,9 +113,10 @@ void NvFlexSolver::step(float dt,int substeps) {
         }
         run("velocity",n,{&ids,&x,&prev,&vel,&contactCount,&planes,&motion,&tmp});
         if(aerodynamic) updateNormals();
-        Buffer* projected=aerodynamic?&aero:&tmp;
-        run("curl",n,{&ids,&x,&phase,&counts,&neighbors,projected,&curl});
-        run("finalize",n,{&ids,&x,&phase,&counts,&neighbors,projected,&curl,&vel});
+        // The velocity pass reuses prev for the projected velocities and phase.
+        // Neighbor forces sample these before contact and aerodynamic impulses.
+        run("curl",n,{&ids,&x,&prev,&counts,&neighbors,&curl});
+        run("finalize",n,{&ids,&x,&prev,&counts,&neighbors,aerodynamic?&aero:&tmp,&curl,&vel});
         stamp(&NvFlexTimers::solveVelocities);
     }
     if(numTris) {
@@ -130,7 +136,7 @@ void NvFlexSolver::step(float dt,int substeps) {
         emissionClock+=60.0*dt;
         if(emissionClock>=1.0) {
             emissionClock-=std::floor(emissionClock);
-            run("emit",n,{&ids,&x,&phase,&tmp,&curl,&foam[0],&foamVel[0],&foamCount[0]});
+            run("emit",n,{&ids,&x,&prev,&curl,&foam[0],&foamVel[0],&foamCount[0]});
         }
         foamCount[1].clear();
         run("sample_foam",foamCap,{&foam[0],&foamCount[0],&head,&next,&x,&phase,&vel,&foamSample});
@@ -138,8 +144,6 @@ void NvFlexSolver::step(float dt,int substeps) {
         foam[0].swap(foam[1]); foamVel[0].swap(foamVel[1]); foamCount[0].swap(foamCount[1]);
         stamp(&NvFlexTimers::updateDiffuse);
     }
-    run("bounds",n,{&ids,&x,&bounds},n);
-    stamp(&NvFlexTimers::updateBounds);
     glUseProgram(0);
     stamp(&NvFlexTimers::total);
 }

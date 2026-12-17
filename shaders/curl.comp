@@ -1,16 +1,17 @@
 #version 430
 #include "common.glsl"
-READ(0,int,ids); READ(1,vec4,x); READ(2,int,phase); READ(3,int,counts);
-READ(4,int,neighbors); READ(5,vec4,tmp); WRITE(6,vec4,omega);
+READ(0,int,ids); READ(1,vec4,x); READ(2,Projected,projected); READ(3,int,counts);
+READ(4,int,neighbors); WRITE(5,vec4,omega);
 void main() {
     PARTICLE;
     vec3 w=vec3(0);
     float divergence=0.,rho=0.;
-    if(fluid(phase[i])) {
+    if(fluid(projected[i].phase)) {
         EACH_NEIGHBOR {
-            if(!fluid(phase[j])) continue;
-            vec3 dv=tmp[j].xyz-tmp[i].xyz;
+            if(!fluid(projected[j].phase)) continue;
             vec3 r=x[j].xyz-x[i].xyz;
+            if(sq(r)==0.) continue;
+            vec3 dv=projected[j].velocity-projected[i].velocity;
             w-=cross(gradient(r),dv);
             if(foamLimit>0) {
                 float kernel=weight(r);

@@ -17,6 +17,7 @@ layout(std140,binding=0) uniform Sim {
     vec4 gravity, wind;
     vec4 worldPlanes[8];
 };
+layout(std140,binding=1) uniform GridBounds { vec4 gridOrigin; };
 #define READ(k,T,a) layout(std430,binding=k) readonly buffer B##a { T a[]; }
 #define WRITE(k,T,a) layout(std430,binding=k) buffer B##a { T a[]; }
 #define PARTICLE int tid=int(gl_GlobalInvocationID.x); if(tid>=workCount) return; int i=ids[tid]
@@ -28,6 +29,7 @@ vec3 unit(vec3 v) { return v*inversesqrt(max(sq(v),1e-24)); }
 vec3 limitLength(vec3 v,float m) { return v*min(1.,max(0.,m)*inversesqrt(max(sq(v),1e-24))); }
 vec3 rotateQ(vec4 q,vec3 v) { return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
 vec3 inverseQ(vec4 q,vec3 v) { return rotateQ(vec4(-q.xyz,q.w),v); }
+ivec3 gridCell(vec3 p) { return ivec3(floor((p-gridOrigin.xyz)/cellSize)); }
 int bucket(ivec3 c) {
     uvec3 v=uvec3(c)*uvec3(73856093u,19349663u,83492791u);
     return int(v.x^v.y^v.z)&hashMask;
@@ -50,6 +52,8 @@ vec3 gradient(vec3 r) {
 }
 // Packed into the history buffer so collision detection fits eight SSBO bindings.
 struct History { vec3 position; int phase; };
+// After projection the same storage holds the velocity before contact impulses.
+struct Projected { vec3 velocity; int phase; };
 struct Shape {
     vec4 pos,rot,oldPos,oldRot,geo;
     ivec4 info;

@@ -1,8 +1,17 @@
 #version 430
 #include "common.glsl"
-READ(0,int,ids); READ(1,vec4,x); WRITE(2,int,head); WRITE(3,int,link);
+READ(0,int,ids); READ(1,vec4,x); WRITE(2,uint,head); WRITE(3,uint,link);
 void main() {
     PARTICLE;
-    int cell=bucket(ivec3(floor(x[i].xyz/cellSize)));
-    link[i]=atomicExchange(head[cell],i);
+    int cell=bucket(gridCell(x[i].xyz));
+    // Keep each chain in particle index order independent of thread scheduling.
+    // The lower index stays in this slot. Insert the other at the next link.
+    // The empty signed index (-1) sorts last when viewed as uint.
+    uint index=uint(i);
+    uint other=atomicMin(head[cell],index);
+    while(other!=0xffffffffu && other!=index) {
+        uint first=min(index,other);
+        index=max(index,other);
+        other=atomicMin(link[first],index);
+    }
 }

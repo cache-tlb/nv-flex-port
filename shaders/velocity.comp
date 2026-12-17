@@ -1,29 +1,33 @@
 #version 430
 #include "common.glsl"
-READ(0,int,ids); WRITE(1,vec4,x); READ(2,vec4,prev); READ(3,float,vel);
+READ(0,int,ids); WRITE(1,vec4,x); WRITE(2,History,prev); READ(3,float,vel);
 READ(4,int,numContacts); READ(5,vec4,planes); READ(6,vec4,motion); WRITE(7,vec4,tmp);
 void main() {
     PARTICLE;
     vec3 before=vec3(vel[3*i],vel[3*i+1],vel[3*i+2]);
-    vec3 v=(x[i].xyz-prev[i].xyz)/dt;
+    vec3 projected=(x[i].xyz-prev[i].position)/dt;
+    vec3 rebound=vec3(0);
+    int impacts=0;
     for(int k=0;k<numContacts[capacity+i];++k) {
         int b=i*maxContacts+k;
         vec4 plane=planes[b];
-        if(dot(plane,vec4(x[i].xyz,1))>collision+0.001*h) continue;
+        if(dot(plane,vec4(x[i].xyz,1))>collision*1.001) continue;
         vec3 rel=motion[b].xyz;
         float incoming=dot(before-rel,plane.xyz);
-        // Replace the remaining normal velocity with the rebound from
-        // the pre-contact velocity, independent of the crossing time.
-        if(restitution>0. && incoming<0.)
-            v-=plane.xyz*(dot(v-rel,plane.xyz)+restitution*incoming);
+        if(restitution>0. && incoming<0.) {
+            rebound-=plane.xyz*(dot(projected-rel,plane.xyz)+restitution*incoming);
+            ++impacts;
+        }
     }
+    // At corners, average the impulses from all incoming contacts.
+    vec3 v=projected+rebound/float(max(1,impacts));
     if(x[i].w>0. && sq(v)<sleepSpeed*sleepSpeed) {
         // The reference holds sleeping particles at the previous position.
         // Its velocity readback retains the Y and Z components relative to X.
-        x[i].xyz=prev[i].xyz;
+        x[i].xyz=prev[i].position;
         v-=v.xxx;
     }
-    // Keep the projected velocity for curl and spray generation. Limit the
-    // complete velocity response only after all neighbor effects are known.
+    // Reuse the position field for the raw displacement velocity, preserving phase.
+    prev[i].position=x[i].w==0.?before:projected;
     tmp[i]=vec4(x[i].w==0.?before:v,0);
 }

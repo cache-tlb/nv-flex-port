@@ -19,6 +19,7 @@ void main() {
             boundary+=weight(r)*invDensity;
             continue;
         }
+        if(sq(r)==0.) continue;
         rho+=weight(r)*invDensity;
         sum+=gradient(r);
     }

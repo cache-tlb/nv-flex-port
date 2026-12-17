@@ -4,14 +4,14 @@ READ(0,int,ids); READ(1,vec4,x); READ(2,int,head); READ(3,int,link);
 READ(4,int,phase); READ(5,vec4,rest); WRITE(6,int,counts); WRITE(7,int,neighbors);
 void main() {
     PARTICLE;
-    ivec3 base=ivec3(floor(x[i].xyz/cellSize));
+    ivec3 base=gridCell(x[i].xyz);
     int n=0;
     for(int b=0;b<27 && n<maxNeighbors;++b) {
         ivec3 cell=base+ivec3(b%3,(b/3)%3,b/9)-1;
         for(int j=head[bucket(cell)];j>=0 && n<maxNeighbors;j=link[j]) {
             if(i==j || sq(x[i].xyz-x[j].xyz)>cellSize*cellSize) continue;
             // Verify full cell coordinates to reject hash aliases and duplicate neighbors.
-            if(any(notEqual(cell,ivec3(floor(x[j].xyz/cellSize))))) continue;
+            if(any(notEqual(cell,gridCell(x[j].xyz)))) continue;
             if(((phase[i]^phase[j])&0xfffff)==0) {
                 if((phase[i]&(1<<20))==0) continue;
                 if((phase[i]&(1<<21))!=0 && sq(rest[i].xyz-rest[j].xyz)<h*h) continue;

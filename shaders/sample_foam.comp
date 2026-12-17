@@ -6,14 +6,14 @@ void main() {
     int i=int(gl_GlobalInvocationID.x);
     if(i>=workCount || i>=alive[0]) return;
     vec3 p=foam[i].xyz;
-    ivec3 cell=ivec3(floor(p/cellSize));
+    ivec3 cell=gridCell(p);
     vec3 mean=vec3(0);
     float w=0.,n=0.;
     for(int k=0;k<27;++k) {
         ivec3 other=cell+ivec3(k%3,(k/3)%3,k/9)-1;
         for(int j=head[bucket(other)];j>=0;j=link[j]) {
             if(!fluid(phase[j]) || sq(x[j].xyz-p)>h*h) continue;
-            if(any(notEqual(ivec3(floor(x[j].xyz/cellSize)),other))) continue;
+            if(any(notEqual(gridCell(x[j].xyz),other))) continue;
             float a=weight(x[j].xyz-p);
             mean+=a*vec3(vel[3*j],vel[3*j+1],vel[3*j+2]);
             w+=a; n++;

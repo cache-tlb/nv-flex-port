@@ -15,8 +15,10 @@ void main() {
             vec3 r=x[i].xyz-x[j].xyz;
             float d=length(r);
             if(d>h) continue;
-            vec3 dir=d>1e-7?r/d:vec3((i<j)?-1.:1.,0,0);
             bool fj=fluid(phase[j]);
+            // Coincident fluid samples have no pair direction or kernel contribution.
+            if(fi && fj && d==0.) continue;
+            vec3 dir=d>0.?r/d:vec3((i<j)?-1.:1.,0,0);
             if(fi && fj) {
                 dp+=dir*(1.-d/h)*(multipliers[i].w+multipliers[j].w);
                 // Cubic cohesive potential measured with two particles. The
@@ -63,6 +65,6 @@ void main() {
     float capillary=0.00028245*pow(rest/0.55,1.75);
     // PBF impulses scale with inverse mass. Rigid particles receive only
     // the contact impulse. Their volume is already in the density sum.
-    vec3 fluidDp=limitLength(w*scale*(0.5*dp+cohesion*attraction+tension*capillary*curvature),0.25*h);
+    vec3 fluidDp=w*scale*(0.5*dp+cohesion*attraction+tension*capillary*curvature);
     delta[i]=vec4(fluidDp+contact/mix(1.,constraints,localRelax),num+fluidNeighbors);
 }
