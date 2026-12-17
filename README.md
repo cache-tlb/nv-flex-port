@@ -2,6 +2,8 @@
 
 在 Windows x64 上运行 NVIDIA FleX 1.2 随附的 67 个演示场景。工程使用原来的场景、模型、交互和部分 OpenGL 绘制代码，在 `src/` 和 `shaders/` 中重新实现 Demo 用到的求解器接口、粒子和流体渲染。实现依据是本地 SDK 的头文件、示例和原版库的输入输出测量。闭源算法的内部细节和逐帧一致性无法从这些测量确定。
 
+首次检出后运行 `python tools/build.py` 即可构建。普通构建、全部场景和本地 GPU 测试均可在没有 `ref/` 的情况下离线运行。只有与原版 CUDA Release 的对照测试需要另外提供 SDK。
+
 ## 启动
 
 在项目根目录用 PowerShell 执行任一命令。运行需要 Windows x64、MSVC 运行库和支持 OpenGL 4.3 **兼容模式**的显卡驱动。已在 GeForce RTX 2080 上测试。
@@ -36,19 +38,37 @@
 
 ## 构建
 
-保持 `ref/FleX` 原有目录结构。需要 Python 3.9 或更高版本、Visual Studio 2022 的 x64 C++ 工具和 Windows SDK。本机验证使用 MSVC 14.44 和 Windows SDK 10.0.26100。以下脚本通过 vswhere 查找编译器，直接调用 cl、lib 和 link。
+需要 Visual Studio 2022 的 x64 C++ 工具和 Windows SDK。本机验证使用 MSVC 14.44 和 Windows SDK 10.0.26100。以下脚本需要 Python 3.9 或更高版本，通过 vswhere 查找编译器，直接调用 cl、lib 和 link。
 
 ```powershell
 python tools/build.py
 ```
 
 - 输出包含静态库 `build/bin/Release/flexgl.lib`、演示程序 `flex_demo.exe` 和测试程序 `flex_tests.exe`。
-- 构建脚本读取 SDK 自带的 GLAD、SDL2、示例及扩展源码。`tools/adapt.py` 在 `build/generated/` 生成适配后的源文件，保留 `ref/FleX` 原样。请修改适配脚本或工程源码，生成目录会被更新。
-- 启动时从可执行文件旁的 `shaders/` 读取 GLSL。仅改动着色器时运行 `python tools/build.py --stage`，然后重启程序。移动时保留 `build/bin/Release/` 与 `build/data/` 的相对位置，以及 SDL2.dll 和许可文件。
+- OpenGL 版直接编译 `demo/` 中的源码。修改场景请编辑 `demo/scenes/`。旧版的 `build/generated/` 已不参与构建。
+- 启动时从可执行文件旁的 `shaders/` 读取 GLSL。仅改动着色器时运行 `python tools/build.py --stage`，然后重启程序。单独部署时保留 `bin/Release/` 与 `data/` 的相对位置，确保可执行文件旁有 `SDL2.dll`、`shaders/`、`LICENSE.txt` 和 `COPYING.txt`。
 - 演示程序没有链接 NvFlex、CUDA 或 Direct3D 版求解库。测试程序仅在指定 `--compare` 时加载原版 DLL。
-- 另附 `CMakeLists.txt`。可用 `cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64` 和 `cmake --build build-vs --config Release` 生成独立目录。本机 MSBuild 无法启动 cmd.exe，该路径未验证。
+
+也可在 Visual Studio 的 x64 开发者命令行中使用 CMake 3.21 及以上版本。此构建路径无需 Python。
+
+```powershell
+cmake -S . -B build-nmake -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+cmake --build build-nmake
+ctest --test-dir build-nmake --output-on-failure
+```
+
+如需 Visual Studio 解决方案，可用 `cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64` 生成，随后执行 `cmake --build build-vs --config Release`。
 
 ## 源码导读
+
+| 目录 | 内容 |
+| --- | --- |
+| `include/` | FleX 1.2 的 `NvFlex.h`、`NvFlexExt.h`，保留接口签名和数据布局 |
+| `src/`、`shaders/` | OpenGL 求解器、渲染器和 GLSL 程序 |
+| `demo/` | 已适配的场景、交互、界面、OpenGL 绘制与 GPU 蒙皮入口 |
+| `core/`、`extensions/` | 数学、网格、体素化、距离场、布料撕裂、刚体和软体资产构建等源码 |
+| `data/` | 运行场景需要的模型、字体、距离场和二进制数据 |
+| `external/` | GLAD、stb_image 和 SDL2 2.0.4 的 Windows x64 头文件、导入库与 DLL |
 
 `src/solver.cpp` 提供 Demo 使用的 NvFlex 接口，负责缓冲区、GL 互操作、生命周期和计时。`src/step.cpp` 定义子步与约束迭代的调度顺序。`shaders/common.glsl` 声明与 C++ 对齐的参数块。位置第四分量为逆质量，0 表示固定粒子。数据保存在 SSBO 中，计算阶段之间用内存屏障同步。
 
@@ -69,11 +89,13 @@ python tools/build.py
 - UI、普通网格、布料三角面、阴影贴图及弥散粒子的绘制沿用示例的 OpenGL 光栅化路径。最终合成用 `present.vert` 和 `present.frag` 写入颜色与深度。
 - 接口覆盖以 Demo 为准。集成时需要先创建当前 OpenGL 兼容上下文并初始化 GLAD，在销毁上下文前释放求解器和库。等步幅的普通粒子读回在 Get 时排队复制到独立暂存缓冲区，Map 时才等待和取数。不同步幅的数据仍在 CPU 打包。未提供通用 CUDA 回调、D3D 互操作或原 DLL 的二进制替换。
 - 邻居与接触数有容量上限，每个子步只构建一次邻域。三角网格实现了对面的扫掠检测，高速运动仍可能穿透薄物体。密度标定、松弛、表面张力、塑性和弥散粒子模型为近似实现，高密度流动与原版可逐渐分离。屏幕空间水面在遮挡边界和稀疏飞溅处可能出现颗粒感。
-- Initial Overlap 使用 SDK 原始相位 0，保留零形状通道掩码。Goo Gun 在同一函数调用里取两次随机数，C++ 没有指定这两个参数的求值先后。两端都直接包含 SDK 的原始场景头文件，并以 MSVC 的 C++14 模式编译场景所在的主文件。该工具链下的顺序与随附 x64 CUDA Release 布局相符。库和测试使用 C++17，换编译器后应复核五个凸体的变换。
+- Initial Overlap 使用 SDK 原始相位 0，保留零形状通道掩码。Goo Gun 在同一函数调用里取两次随机数，C++ 没有指定这两个参数的求值先后。OpenGL 版使用项目内的场景头文件，CUDA 对照版读取原 SDK 场景。两端以 MSVC 的 C++14 模式编译场景所在的主文件。该工具链下的顺序与随附 x64 CUDA Release 布局相符。库和测试使用 C++17，换编译器后应复核五个凸体的变换。
 
-## 核对 Demo 输入
+## 可选的 CUDA 对照测试
 
-先运行 `python tools/build.py` 和 `python tools/build.py --reference`。核对工具检查两份生成代码中的求解器调用、主要绘制调用、参数赋值以及场景初始化、发射器和绘制逻辑是否与 SDK 一致，再以相同选项运行两个程序。
+仅执行本节和下面的流体对照时，需要将原版 FleX 1.2 SDK 放在 `ref/FleX/`，保留其 `demo/`、`core/`、`include/`、`external/`、`lib/win64/` 和 `bin/win64/` 等目录。两端共用项目内的场景资源。先运行 `python tools/build.py` 和 `python tools/build.py --reference`。后者通过 `tools/adapt.py` 在 `build/cuda-reference/` 单独生成并编译对照源码和目标文件。
+
+核对工具将本地 Demo、CUDA 对照源码与原 SDK 逐项核对，覆盖求解器调用、主要绘制调用、参数赋值、场景头文件、初始化和发射器，再以相同选项运行两个程序。
 
 - `python tools/check_demo_inputs.py --frames 30` 生成[重点场景参数报告](build/input-audit/report.md)，覆盖此前对照的流体场景、Initial Overlap 和两个 Local Space 场景，包括立即发射和延迟发射。
 - `python tools/check_demo_inputs.py --all --frames 12` 使用默认开关生成[全部 67 个场景的参数报告](build/input-audit/all/report.md)。
@@ -83,7 +105,7 @@ python tools/build.py
 
 `-audit` 记录每次提交的 `NvFlexParams`、求解器描述、时间步长、子步数、发射器和主要流体绘制设置的原始字节。初始位置、速度、相位、约束和形状变换使用数组哈希核对。还会检查 DamBreak 10 cm 的 `-surface` 和 `-surface -foam` 两次运行是否保持相同输入。上述检查不比较指针、设备句柄或模拟过程中产生的动态状态。后者通过流体对照报告检查。
 
-构建适配负责 OpenGL 上下文、GPU 蒙皮、日志、计时和命令行控制。两端保留原始初始化、预热和每帧求解参数。Local Space 场景继续调用 `NvFlexExtMovingFrameApply`，库用 `frame.comp` 处理调用方传入的数组、粒子数、惯性系数和时间步长，并在返回前把结果写回宿主数组。
+两端保留原始初始化、预热和每帧求解参数。Local Space 场景继续调用 `NvFlexExtMovingFrameApply`，库用 `frame.comp` 处理调用方传入的数组、粒子数、惯性系数和时间步长，并在返回前把结果写回宿主数组。
 
 ## 流体对照
 
@@ -162,13 +184,18 @@ RTX 2080 上一次运行的平均值如下。每场景统计 171 帧，单位为
 
 ```powershell
 ./build/bin/Release/flex_tests.exe
-./build/bin/Release/flex_tests.exe --compare ./ref/FleX/bin/win64/NvFlexReleaseCUDA_x64.dll
 python tools/scenes.py --frames 12 --screenshots build/final
 python tools/scenes.py --frames 120 --screenshots build/long 0 1 46 64 65
 ./build/bin/Release/flex_demo.exe -hidden -clean -scene=46 -surface -frames=50 -windowed=1152x720 -vsync=0 '-screenshot=build/dam.bmp'
 ```
 
 `tests/tests.cpp` 覆盖稀疏活动索引、距离约束、碰撞、刚体、体积、流体、弥散粒子和力场。`tools/scenes.py` 为每个场景启动独立进程，检查运行帧数、末帧活动粒子索引、位置是否为有限数和 OpenGL 错误。指定 `--screenshots` 后，还会检查 BMP 尺寸、长度及画面是否为单色，并在截图目录生成 `index.html`。可打开[本机运行截图索引](build/final/index.html)浏览。以上检查无法确认视觉一致性或长期稳定性。
+
+如已提供原版 CUDA DLL，可额外运行以下对照测试。
+
+```powershell
+./build/bin/Release/flex_tests.exe --compare ./ref/FleX/bin/win64/NvFlexReleaseCUDA_x64.dll
+```
 
 `tests/reference.h` 在同一组输入下运行 OpenGL 和原版 CUDA，输出 33 组测量。所有结果检查有限性，部分指标另设误差阈值。下表为本机实测样本，时间步长 1/60 秒，单子步，粒子半径参数 0.2。并行浮点求和顺序可能造成末位差异。
 
@@ -186,4 +213,6 @@ python tools/scenes.py --frames 120 --screenshots build/long 0 1 46 64 65
 | 局部松弛系数为 0 时同一压缩测试的 X 宽度 | 0.34736 | 0.34736 |
 | 落地飞溅 35 步后的 X 宽度 | 1.12615 | 1.12311 |
 
-原示例和资源的许可见 [ref/FleX/LICENSE.txt](ref/FleX/LICENSE.txt)，第三方依赖说明见 [原项目 README](ref/FleX/README.md)。
+## 来源与许可
+
+本项目保留了 NVIDIA FleX 1.2 提供的接口、示例、扩展、基础代码与资源，相关许可见 [NVIDIA Source Code License](licenses/FleX/LICENSE.txt)。SDL2 的许可见 [COPYING.txt](external/SDL2-2.0.4/COPYING.txt)。GLAD、stb_image、stb_truetype 和 imgui 的署名与许可说明保留在相应源文件中。

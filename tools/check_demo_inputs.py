@@ -35,7 +35,7 @@ def settings(path):
 
 def scene_setup(path):
     # Include the entire initialization, emitter, wind and scene rendering
-    # code so an edit shared by both generated builds cannot hide in a helper.
+    # code so an edit shared by both builds cannot hide in a helper.
     source = path.read_text(encoding="utf8")
     source = source[source.index("void Init(int scene"):source.index("void RenderDebug()")]
     source = re.sub(r"if \(demoOptions\.audit\) audit\w+\([^;]*\);", "", source)
@@ -44,36 +44,43 @@ def scene_setup(path):
 
 def check_helpers(folder):
     # Only the skinning implementation and read-only convex logging may differ.
-    original = (SDK / "demo/helpers.h").read_text()
+    original = (SDK / "demo/helpers.h").read_text(encoding="utf8")
     actual = (folder / "helpers.h").read_text(encoding="utf8")
     actual = re.sub(r'\s+if \(demoOptions\.interval \|\| demoOptions\.audit\)\s+printf\("convex=[^;]+;', "", actual)
-    if folder.name == "generated":
+    if folder == ROOT / "demo":
         def without_skinning(source):
             return source[:source.index("void SkinMesh()")] + source[source.index("void AddBox("):]
         original, actual = map(without_skinning, (original, actual))
         def without_skinning_draw(source):
             return source[:source.index("virtual void Draw(int pass)")] + source[source.index("DrawMesh(&m, instance.mColor);"):]
-        soft = Path("scenes/softbody.h")
-        if without_skinning_draw((SDK / "demo" / soft).read_text()) != without_skinning_draw((folder / soft).read_text()):
-            raise RuntimeError("Unexpected change to SoftBody scene setup")
+        for header in (SDK / "demo/scenes").glob("*.h"):
+            local = folder / "scenes" / header.name
+            before, after = (p.read_text(encoding="utf8") for p in (header, local))
+            if header.name == "softbody.h":
+                before, after = map(without_skinning_draw, (before, after))
+            if before != after:
+                raise RuntimeError(f"Unexpected change to scene setup in {local}")
     if actual != original:
         raise RuntimeError(f"Unexpected change to scene helpers in {folder}")
 
 
 def check_sources():
     original = SDK / "demo/main.cpp"
-    for folder, name in (("generated", "main.cpp"), ("cuda-reference", "cuda_main.cpp")):
-        main = BUILD / folder / name
+    if not original.is_file():
+        raise SystemExit("Input comparison requires the original FleX 1.2 SDK under ref/FleX.")
+    for main in (ROOT / "demo/main.cpp", BUILD / "cuda-reference/cuda_main.cpp"):
+        if not main.is_file():
+            raise SystemExit(f"Missing {main}. Run python tools/build.py --reference first.")
         for extract in (calls, settings, scene_setup):
             diff = list(difflib.unified_diff(extract(original), extract(main), n=1, lineterm=""))
             if diff:
                 raise RuntimeError(f"Changed SDK {extract.__name__} in {main}\n" + "\n".join(diff))
-        scenes = (main.parent / "scenes.h").read_text()
-        expected = (SDK / "demo/scenes.h").read_text().replace('"scenes/', '"demo/scenes/')
-        if folder == "generated":
-            expected = expected.replace('"demo/scenes/softbody.h"', '"scenes/softbody.h"')
+        scenes = (main.parent / "scenes.h").read_text(encoding="utf8")
+        expected = (SDK / "demo/scenes.h").read_text(encoding="utf8")
+        if main.name == "cuda_main.cpp":
+            expected = expected.replace('"scenes/', '"demo/scenes/')
         if scenes != expected:
-            raise RuntimeError(f"Unexpected scene substitution in {folder}")
+            raise RuntimeError(f"Unexpected scene substitution in {main.parent}")
         check_helpers(main.parent)
     return len(calls(original)), len(settings(original))
 

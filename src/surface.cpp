@@ -1,4 +1,4 @@
-#include "../ref/FleX/demo/shaders.h"
+#include "../demo/shaders.h"
 #include "gl.h"
 #include "surface.h"
 #include <algorithm>

@@ -1,0 +1,4 @@
+# Mesh files, distance fields and other demo assets must survive checkout byte for byte.
+data/** -text
+*.dll binary
+*.lib binary
