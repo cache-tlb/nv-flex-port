@@ -1,4 +1,4 @@
-"""Windows x64 build without a developer shell. CMake is also supported."""
+"""Build the x64 demo (default), standalone static site (--web), or both (--all)."""
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -8,6 +8,11 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
+if "--web" in sys.argv or "--all" in sys.argv:
+    import runpy
+    runpy.run_path(str(root / "flex_web/build.py"), run_name="__main__")
+    if "--all" not in sys.argv:
+        sys.exit(0)
 build = root / "build"
 reference = "--reference" in sys.argv
 source = root

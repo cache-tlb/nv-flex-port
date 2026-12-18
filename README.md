@@ -1,8 +1,12 @@
-# FleX Demo 的 OpenGL Compute 实现
+# FleX Demo 的 OpenGL Compute 与 WebGPU 实现
 
 在 Windows x64 上运行 NVIDIA FleX 1.2 随附的 67 个演示场景。工程使用原来的场景、模型、交互和部分 OpenGL 绘制代码，在 `src/` 和 `shaders/` 中重新实现 Demo 用到的求解器接口、粒子和流体渲染。实现依据是本地 SDK 的头文件、示例和原版库的输入输出测量。闭源算法的内部细节和逐帧一致性无法从这些测量确定。
 
 首次检出后运行 `python tools/build.py` 即可构建。普通构建、全部场景和本地 GPU 测试均可在没有 `ref/` 的情况下离线运行。只有与原版 CUDA Release 的对照测试需要另外提供 SDK。
+
+## HTML / WebGPU
+
+`python tools/build.py --web` 用 Python 标准库生成 `flex_web/dist/`。浏览器使用 JavaScript 从 `data/` 中的原始资源初始化 67 个场景，随后通过 WebGPU 模拟和渲染。构建和运行网页均无需桌面程序。将发布目录的所有文件按原目录结构放到 HTTPS 静态站点，即可从站点根路径或项目子路径加载。Windows 上运行 `python tools/build.py --all` 可以同时构建 Web 版和 C++ 版。详见 [浏览器版说明](flex_web/README.md)。
 
 ## 启动
 

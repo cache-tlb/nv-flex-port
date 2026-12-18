@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121519">
+  <title>FleX · WebGPU</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <button id="catalog" title="场景列表" aria-label="场景列表"><svg><use href="#list"/></svg></button>
+    <img src="icon.svg" width="27" height="27" alt="">
+    <strong>FleX</strong><span class="tag">WebGPU</span>
+    <span class="sep"></span>
+    <span id="number"></span><h1 id="title">物理模拟</h1>
+    <span class="spacer"></span>
+    <button id="settings" title="模拟与渲染参数" aria-label="模拟与渲染参数"><svg><use href="#sliders"/></svg> <span>参数</span></button>
+    <button id="full" title="全屏" aria-label="全屏"><svg><use href="#expand"/></svg></button>
+  </header>
+  <div id="workspace">
+    <aside id="library">
+      <div class="row"><h2>场景</h2><span id="total"></span></div>
+      <input type="search" id="search" placeholder="搜索场景或编号" aria-label="搜索场景或编号">
+      <nav id="scenes" aria-label="演示场景"></nav>
+    </aside>
+    <main>
+      <div id="viewport">
+        <canvas tabindex="0" aria-label="WebGPU 模拟视图"></canvas>
+        <div id="stats"><span id="status">准备中</span><span id="fps">— FPS</span><span id="particles"></span><span id="frame"></span></div>
+        <div id="loading" role="status"><div class="spinner"></div><div id="message">正在初始化 WebGPU…</div></div>
+        <div id="tips">拖动旋转　滚轮缩放　Shift + 拖动抓取粒子</div>
+      </div>
+      <footer>
+        <button id="play" class="primary" title="播放或暂停 (P)"><svg><use href="#pause"/></svg><span>暂停</span></button>
+        <button id="step" title="单步 (O)" aria-label="单步"><svg><use href="#stepIcon"/></svg></button>
+        <button id="reset" title="重置场景 (R)" aria-label="重置场景"><svg><use href="#restart"/></svg></button>
+        <span class="sep"></span>
+        <label id="emission" title="发射粒子 (空格)" hidden><input id="emit" type="checkbox"><span>Emit particles</span></label>
+        <span class="spacer"></span>
+        <button id="camera" title="复位相机 (C)" aria-label="复位相机"><svg><use href="#focus"/></svg></button>
+        <button id="help" title="操作说明 (?)" aria-label="操作说明">?</button>
+      </footer>
+    </main>
+    <aside id="panel" hidden>
+      <div class="row"><h2>模拟与渲染</h2><button id="close" aria-label="关闭面板">×</button></div>
+      <div id="controls"></div>
+    </aside>
+  </div>
+  <dialog id="keys">
+    <div class="row"><h2>操作说明</h2><form method="dialog"><button aria-label="关闭">×</button></form></div>
+    <dl>
+      <dt>播放 / 暂停</dt><dd>P</dd><dt>单帧步进</dt><dd>O</dd>
+      <dt>重置场景</dt><dd>R</dd><dt>发射粒子</dt><dd>空格</dd>
+      <dt>切换场景</dt><dd>↑ / ↓</dd><dt>抓取粒子</dt><dd>Shift + 左键</dd>
+      <dt>环绕 / 转头</dt><dd>左键 / 右键</dd><dt>平移 / 缩放</dt><dd>中键 / 滚轮</dd>
+      <dt>移动相机</dt><dd>W A S D · Q Z</dd><dt>复位相机</dt><dd>C</dd>
+      <dt>流体 / 粒子 / 水花</dt><dd>E / V / I</dd>
+      <dt>模型 / 绳索 / 弹簧</dt><dd>M / N / F</dd>
+      <dt>重力 / 造浪 / 阵风</dt><dd>G / Y / J</dd>
+      <dt>碎片爆破 / 吸引</dt><dd>B / V</dd><dt>操作说明</dt><dd>H</dd>
+    </dl>
+  </dialog>
+  <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="list" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="start" viewBox="0 0 24 24"><path d="m6 4 13 8-13 8Z" fill="currentColor"/></symbol>
+    <symbol id="stepIcon" viewBox="0 0 24 24"><path d="M19 5v14M5 5l10 7-10 7Z"/></symbol>
+    <symbol id="restart" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></symbol>
+    <symbol id="focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M2 12h4m12 0h4M12 2v4m0 12v4"/></symbol>
+  </svg>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

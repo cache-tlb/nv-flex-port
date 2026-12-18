@@ -1,5 +1,6 @@
 /build*/
 /ref/
+/flex_web/dist/
 /.cache/
 *.user
 __pycache__/
